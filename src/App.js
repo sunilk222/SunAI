@@ -395,7 +395,7 @@ function App() {
     } finally {
       setIsDownloading(false);
     }
-  }, [activeAudioText, captchaVerified, checkModeration, user, playbackLanguage, voiceType, selectedVoiceURI, rate, pitch, volume, showToast, resetForm]);
+  }, [activeAudioText, captchaVerified, checkModeration, user, playbackLanguage, voiceType, selectedVoiceURI, rate, pitch, volume, clarity, showToast, resetForm]);
 
   const handleClear = useCallback(() => {
     stopAll();

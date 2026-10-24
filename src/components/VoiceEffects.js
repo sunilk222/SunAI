@@ -4,9 +4,12 @@ function VoiceEffects({
   rate,
   pitch,
   volume,
+  clarity,
+  claritySupported = true,
   onRateChange,
   onPitchChange,
   onVolumeChange,
+  onClarityChange,
   onReset,
 }) {
   return (
@@ -74,6 +77,21 @@ function VoiceEffects({
           <span>Loud</span>
         </div>
       </div>
+
+      <label className={`clarity-toggle${claritySupported ? "" : " is-disabled"}`}>
+        <input
+          type="checkbox"
+          checked={Boolean(clarity)}
+          disabled={!claritySupported}
+          onChange={(event) => onClarityChange(event.target.checked)}
+        />
+        <span className="clarity-toggle-copy">
+          <span>Clear voice</span>
+          <span className="clarity-description">
+            {claritySupported ? "Gentle speech EQ and leveling" : "Available with Piper voices"}
+          </span>
+        </span>
+      </label>
     </div>
   );
 }

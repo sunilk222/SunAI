@@ -45,7 +45,8 @@ describe("ActionButtons", () => {
 
   test("shows Stop button when isSpeaking is true", () => {
     render(<ActionButtons {...defaultProps} isSpeaking={true} />);
-    expect(screen.getByRole("button", { name: /Stop/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Stop/i })).toHaveClass("is-speaking");
+    expect(screen.getByRole("status")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Speak/i })).not.toBeInTheDocument();
   });
 

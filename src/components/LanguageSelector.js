@@ -56,9 +56,9 @@ function getSelectStyles(isDark) {
       border: `1px solid ${state.isFocused ? borderFocus : border}`,
       boxShadow: "none",
       padding: "1px 2px",
-      fontSize: 13,
+      fontSize: "clamp(13px, 1.8vw, 16px)",
       fontFamily: "inherit",
-      minHeight: 36,
+      minHeight: 44,
       backgroundColor: bg,
       "&:hover": { borderColor: borderFocus },
     }),
@@ -75,6 +75,7 @@ function getSelectStyles(isDark) {
       ...base,
       maxHeight: "50vh", // Mobile responsive: ensures scrollable list on small screens
     }),
+    menuPortal: (base) => ({ ...base, zIndex: 1000 }),
     option: (base, state) => ({
       ...base,
       backgroundColor: state.isSelected ? (isDark ? "#fff" : "#1a1a1a") : state.isFocused ? hoverBg : menuBg,
@@ -111,7 +112,9 @@ function LanguageSelector({ value, onChange, availableLanguageCodes }) {
 
   const groupedOptions = useMemo(() => {
     const available = SUPPORTED_LANGUAGES
-      .filter((lang) => !availableLanguageCodes || availableLanguageCodes.has(lang.code));
+      .filter((lang) =>
+        !availableLanguageCodes || availableLanguageCodes.has(lang.code) || lang.code === value
+      );
 
     const primary = [];
     const secondary = [];
@@ -134,7 +137,7 @@ function LanguageSelector({ value, onChange, availableLanguageCodes }) {
       { label: "AI Voices — Same voice for Speak & Download", options: primary },
       { label: "Browser Voices — Download voice may differ", options: secondary },
     ];
-  }, [availableLanguageCodes]);
+  }, [availableLanguageCodes, value]);
 
   const allOptions = useMemo(
     () => groupedOptions.flatMap((g) => g.options),
@@ -156,6 +159,8 @@ function LanguageSelector({ value, onChange, availableLanguageCodes }) {
           SingleValue: CustomSingleValue,
           GroupHeading: CustomGroupHeading,
         }}
+        menuPortalTarget={document.body}
+        menuPosition="fixed"
         isSearchable
         placeholder="Search language..."
       />

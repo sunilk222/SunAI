@@ -104,6 +104,7 @@ export const VOICE_EFFECTS_DEFAULTS = {
   rate: 1,
   pitch: 1,
   volume: 1,
+  clarity: false,
 };
 
 export const CAPTCHA_LENGTH = 5;

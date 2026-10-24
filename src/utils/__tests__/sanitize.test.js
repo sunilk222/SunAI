@@ -1,4 +1,4 @@
-import { sanitizeText } from "../sanitize";
+import { MAX_WORD_COUNT, sanitizeText } from "../sanitize";
 
 describe("sanitizeText", () => {
   test("returns empty string for non-string input", () => {
@@ -27,14 +27,16 @@ describe("sanitizeText", () => {
     expect(sanitizeText("<div><p>text</p></div>")).toBe("text");
   });
 
-  test("truncates text to 5000 characters", () => {
-    const longText = "a".repeat(6000);
-    expect(sanitizeText(longText)).toHaveLength(5000);
+  test("supports up to 5000 words and truncates additional words", () => {
+    const longText = Array(MAX_WORD_COUNT + 1).fill("निबंध").join(" ");
+    const sanitized = sanitizeText(longText);
+    expect(sanitized.match(/\S+/gu)).toHaveLength(MAX_WORD_COUNT);
+    expect(sanitized.endsWith("निबंध")).toBe(true);
   });
 
-  test("does not truncate text under 5000 characters", () => {
-    const text = "a".repeat(4999);
-    expect(sanitizeText(text)).toHaveLength(4999);
+  test("does not truncate text under 5000 words", () => {
+    const text = Array(MAX_WORD_COUNT - 1).fill("निबंध").join(" ");
+    expect(sanitizeText(text)).toBe(text);
   });
 
   test("returns empty string for empty input", () => {

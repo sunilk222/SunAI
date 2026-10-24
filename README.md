@@ -1,5 +1,37 @@
 # Getting Started with Create React App
 
+SunAI includes an in-browser image/PDF text scanner. Choose an image (JPEG,
+PNG, WebP, GIF, or BMP) or PDF in the scanner above the text box; extracted
+text is appended to the editor and its detected language is selected
+automatically. Images are limited to 12 MB and PDFs to 50 MB. PDFs with
+embedded text are read directly; scanned PDFs use OCR on up to five pages.
+
+`npm start` and `npm run build` copy the Tesseract worker/WASM and PDF.js worker
+from the installed dependencies into `public/tesseract` and `public/pdfjs`.
+OCR language data is fetched by the browser from `tessdata.projectnaptha.com`.
+The scanner detects supported writing systems automatically; OCR quality still
+depends on image clarity and the language's available Tesseract trained data.
+
+## Browser-local speech voices
+
+Piper voices generate speech in the browser for supported languages. The
+selected voice model is downloaded from Hugging Face on first use and cached
+locally; text-to-speech inference then runs on the user's device. Voice model
+availability and regional accents vary by language. Languages without a
+compatible Piper voice continue to use the existing fallback.
+
+Voice effects include an optional Clear voice setting for Piper audio. It uses
+light speech equalization and gentle level compression for playback and
+downloads; it is off by default and is unavailable for browser-only fallback
+voices. On devices reporting four or fewer CPU threads, Piper models load on
+first use instead of preloading in the background. Image/PDF OCR code is loaded
+only when a scan is requested to reduce the initial app download.
+
+Text translation uses the online MyMemory service. The source language is
+detected automatically; select a source language manually when the text is
+ambiguous (for example, Hindi and Marathi both use Devanagari). Translation
+availability, limits, and supported language pairs depend on that service.
+
 This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
 
 ## Available Scripts

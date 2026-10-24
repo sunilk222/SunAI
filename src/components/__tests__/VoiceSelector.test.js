@@ -83,6 +83,19 @@ describe("VoiceSelector", () => {
     expect(screen.getByRole("button", { name: /Emily/i })).toBeInTheDocument();
   });
 
+  test("shows a single Piper voice without inventing a gender option", () => {
+    render(<VoiceSelector {...defaultProps} langHasPiper={true} language="bn-IN" />);
+    expect(screen.getByRole("button", { name: /Bengali \(Bangladesh\)/i })).toBeDisabled();
+    expect(screen.getAllByRole("button").filter((button) => button.classList.contains("gender-tab")))
+      .toHaveLength(1);
+  });
+
+  test("shows only the available gender when Piper has one gendered voice", () => {
+    render(<VoiceSelector {...defaultProps} langHasPiper={true} language="sk-SK" />);
+    expect(screen.getByRole("button", { name: /Female — Lili/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Male/i })).not.toBeInTheDocument();
+  });
+
   test("calls onPreview when preview button is clicked", () => {
     render(<VoiceSelector {...defaultProps} />);
     const previewBtns = screen.getAllByTitle("Preview this browser voice");

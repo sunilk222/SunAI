@@ -4,16 +4,32 @@ describe("hasPiperVoice", () => {
   test("returns true for supported Piper languages", () => {
     expect(hasPiperVoice("en-US")).toBe(true);
     expect(hasPiperVoice("en-GB")).toBe(true);
+    expect(hasPiperVoice("hi-IN")).toBe(true);
     expect(hasPiperVoice("de-DE")).toBe(true);
     expect(hasPiperVoice("fr-FR")).toBe(true);
     expect(hasPiperVoice("ru-RU")).toBe(true);
   });
 
-  test("returns false for unsupported languages", () => {
-    expect(hasPiperVoice("hi-IN")).toBe(false);
+  test("returns true for newly added Piper locales", () => {
+    ["bn-IN", "te-IN", "mr-IN", "ml-IN", "it-IT", "pt-BR", "pt-PT",
+      "ko-KR", "vi-VN", "id-ID", "ne-NP",
+      "ur-PK", "ar-SA", "ar-EG", "bg-BG", "da-DK", "nb-NO", "fi-FI",
+      "el-GR", "cs-CZ", "ro-RO", "sk-SK", "sl-SI", "sr-RS",
+      "lv-LV", "et-EE", "cy-GB", "eu-ES", "lb-LU", "sw-KE", "ko-KR", "ka-GE",
+      "sv-SE", "tr-TR"].forEach((language) => {
+      expect(hasPiperVoice(language)).toBe(true);
+    });
+  });
+
+  test("returns false for languages without a suitable Piper model", () => {
+    expect(hasPiperVoice("ta-IN")).toBe(false);
+    expect(hasPiperVoice("gu-IN")).toBe(false);
+    expect(hasPiperVoice("kn-IN")).toBe(false);
     expect(hasPiperVoice("ja-JP")).toBe(false);
     expect(hasPiperVoice("zh-CN")).toBe(false);
-    expect(hasPiperVoice("ko-KR")).toBe(false);
+    expect(hasPiperVoice("th-TH")).toBe(false);
+    expect(hasPiperVoice("lt-LT")).toBe(false);
+    expect(hasPiperVoice("zh-HK")).toBe(false);
     expect(hasPiperVoice("xyz")).toBe(false);
   });
 
@@ -33,6 +49,18 @@ describe("getPiperVoiceId", () => {
     expect(getPiperVoiceId("en-US", "female")).toBe("en_US-hfc_female-medium");
   });
 
+  test("returns Hindi voice IDs", () => {
+    expect(getPiperVoiceId("hi-IN", "male")).toBe("hi_IN-pratham-medium");
+    expect(getPiperVoiceId("hi-IN", "female")).toBe("hi_IN-priyamvada-medium");
+  });
+
+  test("returns the same model for both options when the catalog has one voice", () => {
+    expect(getPiperVoiceId("bn-IN", "male")).toBe("bn_BD-google-medium");
+    expect(getPiperVoiceId("bn-IN", "female")).toBe("bn_BD-google-medium");
+    expect(getPiperVoiceId("sk-SK", "male")).toBe("sk_SK-lili-medium");
+    expect(getPiperVoiceId("sk-SK", "female")).toBe("sk_SK-lili-medium");
+  });
+
   test("returns correct voice IDs for en-GB", () => {
     expect(getPiperVoiceId("en-GB", "male")).toBe("en_GB-alan-medium");
     expect(getPiperVoiceId("en-GB", "female")).toBe("en_GB-jenny_dioco-medium");
@@ -44,7 +72,6 @@ describe("getPiperVoiceId", () => {
   });
 
   test("returns null for unsupported language", () => {
-    expect(getPiperVoiceId("hi-IN", "male")).toBeNull();
     expect(getPiperVoiceId("xyz", "female")).toBeNull();
   });
 
@@ -67,6 +94,7 @@ describe("getPiperLanguages", () => {
   test("includes expected languages", () => {
     const langs = getPiperLanguages();
     expect(langs).toContain("en-US");
+    expect(langs).toContain("hi-IN");
     expect(langs).toContain("en-GB");
     expect(langs).toContain("de-DE");
     expect(langs).toContain("fr-FR");
@@ -74,9 +102,13 @@ describe("getPiperLanguages", () => {
     expect(langs).toContain("ru-RU");
   });
 
-  test("has 18 languages in the voice map", () => {
+  test("contains every configured app locale with a Piper model", () => {
     const langs = getPiperLanguages();
-    expect(langs).toHaveLength(18);
+    expect(langs).toHaveLength(52);
+    langs.forEach((language) => {
+      expect(getPiperVoiceId(language, "male")).toBeTruthy();
+      expect(getPiperVoiceId(language, "female")).toBeTruthy();
+    });
   });
 });
 
@@ -96,8 +128,19 @@ describe("getPiperVoiceInfo", () => {
     expect(info).toEqual({ male: "Thorsten", female: "Eva" });
   });
 
+  test("returns Hindi voice names", () => {
+    expect(getPiperVoiceInfo("hi-IN")).toEqual({ male: "Pratham", female: "Priyamvada" });
+  });
+
+  test("returns the label for a single-voice locale", () => {
+    expect(getPiperVoiceInfo("bn-IN")).toEqual({
+      male: null,
+      female: null,
+      single: "Bengali (Bangladesh)",
+    });
+  });
+
   test("returns null for unsupported language", () => {
-    expect(getPiperVoiceInfo("hi-IN")).toBeNull();
     expect(getPiperVoiceInfo("xyz")).toBeNull();
   });
 

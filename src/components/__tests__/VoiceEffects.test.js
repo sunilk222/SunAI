@@ -6,9 +6,11 @@ const defaultProps = {
   rate: 1,
   pitch: 1,
   volume: 1,
+  clarity: false,
   onRateChange: jest.fn(),
   onPitchChange: jest.fn(),
   onVolumeChange: jest.fn(),
+  onClarityChange: jest.fn(),
   onReset: jest.fn(),
 };
 
@@ -70,6 +72,18 @@ describe("VoiceEffects", () => {
     const sliders = screen.getAllByRole("slider");
     fireEvent.change(sliders[2], { target: { value: "0.8" } });
     expect(defaultProps.onVolumeChange).toHaveBeenCalledWith(0.8);
+  });
+
+  test("exposes the optional clear voice setting", () => {
+    render(<VoiceEffects {...defaultProps} />);
+    fireEvent.click(screen.getByRole("checkbox", { name: /clear voice/i }));
+    expect(defaultProps.onClarityChange).toHaveBeenCalledWith(true);
+  });
+
+  test("disables clarity when the selected voice does not support Piper processing", () => {
+    render(<VoiceEffects {...defaultProps} claritySupported={false} />);
+    expect(screen.getByRole("checkbox", { name: /clear voice/i })).toBeDisabled();
+    expect(screen.getByText("Available with Piper voices")).toBeInTheDocument();
   });
 
   test("shows range labels", () => {

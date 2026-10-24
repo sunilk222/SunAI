@@ -9,12 +9,23 @@ function ActionButtons({
   isSpeaking,
   isRecording,
   isGenerating,
+  speakingLabel = "Speaking…",
 }) {
   return (
-    <div className="action-buttons">
+    <div className={`action-buttons${isSpeaking ? " is-speaking" : ""}`}>
+      {isSpeaking && (
+        <div className="speak-wave" role="status" aria-label={speakingLabel}>
+          <div className="speak-wave-bars" aria-hidden="true">
+            {Array.from({ length: 18 }, (_, index) => (
+              <span className="speak-wave-bar" key={index} style={{ animationDelay: `${(index % 7) * 0.09}s` }} />
+            ))}
+          </div>
+          <span className="speak-wave-label">{speakingLabel}</span>
+        </div>
+      )}
       <div className="action-row">
         {isSpeaking ? (
-          <button className="btn stop-btn" onClick={onStop} type="button">
+          <button className="btn stop-btn is-speaking" onClick={onStop} type="button">
             {"\u23F9"} Stop
           </button>
         ) : (

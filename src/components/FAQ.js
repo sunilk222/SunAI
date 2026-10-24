@@ -37,14 +37,19 @@ const FAQ_DATA = [
       "Use the Voice Effects panel to customize three settings: Rate (speed of speech from 0.5x to 2x), Pitch (how high or low the voice sounds, from 0.5 to 2), and Volume (loudness from 0 to 1). You can also select Male or Female voice types and choose from available voices for your selected language. Click 'Reset' to return to default values.",
   },
   {
-    question: "What is the character limit for text input?",
+    question: "What is the word limit for text input?",
     answer:
-      "The text input supports up to 5,000 characters per session. For MP3 downloads, longer texts are automatically split into smaller chunks (200 characters each) and combined into a single file. For very long texts, we recommend breaking them into smaller sections for the best audio quality.",
+      "The text input supports up to 5,000 words. For Hindi audio downloads, long text is split into smaller chunks and combined into one audio file.",
+  },
+  {
+    question: "How does translation work?",
+    answer:
+      "Choose a target language in the Language selector, then click Translate below the text box. The app detects the source language and displays the result beside your original text. Translation is provided online by MyMemory, so the text you choose to translate is sent to that service. Translation is limited to 5,000 source characters per request.",
   },
   {
     question: "How do I download my generated audio?",
     answer:
-      "After entering your text and verifying the CAPTCHA, click the 'Download Audio' button. The app will generate an MP3 file using Google's Text-to-Speech service and automatically download it to your device. You can also use 'Download Text' to save your input as a .txt file. If the direct download fails, the audio will open in a new tab where you can right-click to save it.",
+      "After entering your text and verifying the CAPTCHA, click the 'Download Audio' button. The app generates and downloads audio for the complete text. If a speech chunk cannot be generated, the app reports an error so you can retry without losing your text.",
   },
 {
   question: "How can I get support?",
@@ -54,7 +59,7 @@ const FAQ_DATA = [
   {
     question: "How are audio files stored on the platform?",
     answer:
-      "Voice App does not store audio files on any server. All speech playback happens in real-time through your browser's Web Speech API. MP3 downloads are generated on-the-fly using Google TTS, delivered directly to your device, and not retained anywhere. Your text and preferences are stored only in your browser's local storage and never sent to our servers.",
+      "Voice App does not store audio files on any server. All speech playback happens in real-time through your browser's Web Speech API. MP3 downloads are generated on-the-fly using Google TTS, delivered directly to your device, and not retained anywhere. Your text and preferences are stored only in your browser's local storage and are not sent to our servers, except when you choose online translation, which sends the selected text to MyMemory.",
   },
 ];
 

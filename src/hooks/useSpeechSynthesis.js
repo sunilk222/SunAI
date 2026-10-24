@@ -5,7 +5,7 @@ export function useSpeechSynthesis() {
   const utteranceRef = useRef(null);
 
   const speak = useCallback(
-    (text, voiceURI, { rate = 1, pitch = 1, volume = 1 } = {}) => {
+    (text, voiceURI, { rate = 1, pitch = 1, volume = 1, lang } = {}) => {
       if (!text) return;
 
       window.speechSynthesis.cancel();
@@ -14,6 +14,7 @@ export function useSpeechSynthesis() {
       utterance.rate = rate;
       utterance.pitch = pitch;
       utterance.volume = volume;
+      if (lang) utterance.lang = lang;
 
       if (voiceURI) {
         const voices = window.speechSynthesis.getVoices();

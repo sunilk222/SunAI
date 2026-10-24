@@ -13,34 +13,50 @@ function VoiceSelector({
   language,
 }) {
   const piperInfo = langHasPiper ? getPiperVoiceInfo(language) : null;
-  const activePiperName = piperInfo
-    ? (voiceType === VOICE_TYPES.MALE ? piperInfo.male : piperInfo.female)
-    : null;
+  const activePiperName = piperInfo?.single
+    || (voiceType === VOICE_TYPES.MALE ? piperInfo?.male : piperInfo?.female)
+    || piperInfo?.male
+    || piperInfo?.female;
+  const selectedPiperGender = piperInfo?.male && piperInfo?.female
+    ? voiceType
+    : piperInfo?.female ? VOICE_TYPES.FEMALE : VOICE_TYPES.MALE;
 
   return (
     <div className="voice-selector-panel">
       <label className="field-label">Voice</label>
 
       <div className="gender-tabs">
-        <button
-          className={`gender-tab ${voiceType === VOICE_TYPES.MALE ? "active" : ""}`}
-          onClick={() => onVoiceTypeChange(VOICE_TYPES.MALE)}
-          type="button"
-        >
-          Male{piperInfo ? ` — ${piperInfo.male}` : ""}
-        </button>
-        <button
-          className={`gender-tab ${voiceType === VOICE_TYPES.FEMALE ? "active" : ""}`}
-          onClick={() => onVoiceTypeChange(VOICE_TYPES.FEMALE)}
-          type="button"
-        >
-          Female{piperInfo ? ` — ${piperInfo.female}` : ""}
-        </button>
+        {piperInfo?.single ? (
+          <button className="gender-tab active" type="button" disabled>
+            Voice — {piperInfo.single}
+          </button>
+        ) : (
+          <>
+            {(!piperInfo || piperInfo.male) && (
+              <button
+                className={`gender-tab ${selectedPiperGender === VOICE_TYPES.MALE ? "active" : ""}`}
+                onClick={() => onVoiceTypeChange(VOICE_TYPES.MALE)}
+                type="button"
+              >
+                Male{piperInfo ? ` — ${piperInfo.male}` : ""}
+              </button>
+            )}
+            {(!piperInfo || piperInfo.female) && (
+              <button
+                className={`gender-tab ${selectedPiperGender === VOICE_TYPES.FEMALE ? "active" : ""}`}
+                onClick={() => onVoiceTypeChange(VOICE_TYPES.FEMALE)}
+                type="button"
+              >
+                Female{piperInfo ? ` — ${piperInfo.female}` : ""}
+              </button>
+            )}
+          </>
+        )}
       </div>
 
       {langHasPiper && activePiperName && (
         <div className="piper-voice-badge">
-          <span>{activePiperName} ({voiceType === VOICE_TYPES.MALE ? "Male" : "Female"}) — used for Speak & Download</span>
+          <span>{piperInfo.single ? `${activePiperName} — used for Speak & Download` : `${activePiperName} (${selectedPiperGender === VOICE_TYPES.MALE ? "Male" : "Female"}) — used for Speak & Download`}</span>
         </div>
       )}
 

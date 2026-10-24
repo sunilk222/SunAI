@@ -6,12 +6,13 @@ import {
   DEFAULT_VOICE_TYPE,
   VOICE_TYPES,
   VOICE_EFFECTS_DEFAULTS,
+  SUPPORTED_LANGUAGES,
   getSampleText,
 } from "./constants";
 import { useSpeechSynthesis } from "./hooks/useSpeechSynthesis";
 import { useVoices } from "./hooks/useVoices";
 import { downloadSpeechAudio, speakWithPiper } from "./utils/downloadAudio";
-import { hasPiperVoice, preloadLanguageVoices, getPiperVoiceId, isVoiceReady } from "./utils/piperTTS";
+import { hasPiperVoice, preloadLanguageVoices, getPiperVoiceId, isVoiceReady, getPiperVoiceInfo } from "./utils/piperTTS";
 import {
   moderateContent,
   getViolationMessage,
@@ -20,6 +21,8 @@ import { logUsage, initErrorCapture } from "./utils/usageLogger";
 import { checkRateLimit } from "./utils/rateLimiter";
 import { initSecurity } from "./utils/security";
 import { sanitizeText } from "./utils/sanitize";
+import { translateText } from "./utils/translateText";
+import { detectOcrLanguage, getAppLanguageForOcr } from "./utils/ocrLanguageMap";
 import { getUserForLogging } from "./utils/userIdentity";
 
 import TextInput from "./components/TextInput";
@@ -30,11 +33,16 @@ import CaptchaValidator from "./components/CaptchaValidator";
 import ActionButtons from "./components/ActionButtons";
 import FAQ from "./components/FAQ";
 import AdminPanel from "./components/AdminPanel";
+import ImageScanner from "./components/ImageScanner";
 import {
   PolicyModal,
   PrivacyPolicyContent,
   TermsOfServiceContent,
 } from "./components/LoginGate";
+
+const VISIT_COUNT_KEY = "va_visit_count";
+const VISIT_COUNT_START = 911;
+let visitIncrementedThisLoad = false;
 
 function App() {
   // Use persistent user identity (device fingerprint) instead of guest
@@ -47,12 +55,20 @@ function App() {
   }, []);
 
   const [text, setText] = useState("");
+  const textRef = useRef(text);
+  const [translatedText, setTranslatedText] = useState("");
+  const [isTranslating, setIsTranslating] = useState(false);
+  const [audioMode, setAudioMode] = useState("original");
+  const [sourceLanguage, setSourceLanguage] = useState(null);
+  const [translationSourceLanguage, setTranslationSourceLanguage] = useState("auto");
   const [language, setLanguage] = useState(DEFAULT_LANGUAGE);
+  const languageRef = useRef(language);
   const [voiceType, setVoiceType] = useState(DEFAULT_VOICE_TYPE);
   const [selectedVoiceURI, setSelectedVoiceURI] = useState(null);
   const [rate, setRate] = useState(VOICE_EFFECTS_DEFAULTS.rate);
   const [pitch, setPitch] = useState(VOICE_EFFECTS_DEFAULTS.pitch);
   const [volume, setVolume] = useState(VOICE_EFFECTS_DEFAULTS.volume);
+  const [clarity, setClarity] = useState(VOICE_EFFECTS_DEFAULTS.clarity);
   const [captchaVerified, setCaptchaVerified] = useState(false);
   const [captchaKey, setCaptchaKey] = useState(0);
   const [isDownloading, setIsDownloading] = useState(false);
@@ -73,39 +89,56 @@ function App() {
   const [theme, setTheme] = useState(() => localStorage.getItem("va_theme") || "dark");
   const [piperPlaying, setPiperPlaying] = useState(false);
   const piperAudioRef = useRef(null);
+  const [visitCount, setVisitCount] = useState(null);
+
+  useEffect(() => {
+    try {
+      if (visitIncrementedThisLoad) {
+        const stored = parseInt(localStorage.getItem(VISIT_COUNT_KEY), 10);
+        setVisitCount(Number.isFinite(stored) ? stored : VISIT_COUNT_START);
+        return;
+      }
+      visitIncrementedThisLoad = true;
+      const raw = localStorage.getItem(VISIT_COUNT_KEY);
+      const parsed = Number.parseInt(raw, 10);
+      const next = raw == null || raw === ""
+        ? VISIT_COUNT_START
+        : (Number.isFinite(parsed) ? Math.max(parsed, VISIT_COUNT_START) + 1 : VISIT_COUNT_START);
+      localStorage.setItem(VISIT_COUNT_KEY, String(next));
+      setVisitCount(next);
+    } catch (error) {
+      console.warn("Visit count could not be saved:", error);
+      setVisitCount(VISIT_COUNT_START);
+    }
+  }, []);
 
   const { voicesByLanguage, availableLanguageCodes } = useVoices();
   const { speak, stop, isSpeaking } = useSpeechSynthesis();
 
-  // Admin secret key listener (Konami‑style code)
   useEffect(() => {
-    async function sha256(text) {
-      const encoded = new TextEncoder().encode(text);
+    async function sha256(value) {
+      const encoded = new TextEncoder().encode(value);
       const buffer = await crypto.subtle.digest("SHA-256", encoded);
-      return Array.from(new Uint8Array(buffer)).map((b) => b.toString(16).padStart(2, "0")).join("");
+      return Array.from(new Uint8Array(buffer)).map((byte) => byte.toString(16).padStart(2, "0")).join("");
     }
 
-    async function checkBuffer(buf) {
-      for (let len = 3; len <= buf.length; len++) {
-        const candidate = buf.slice(buf.length - len);
-        const hash = await sha256(candidate);
-        if (hash === SECRET_HASH) return true;
+    async function matchesSecret(buffer) {
+      for (let length = 3; length <= buffer.length; length += 1) {
+        const candidate = buffer.slice(buffer.length - length);
+        if (await sha256(candidate) === SECRET_HASH) return true;
       }
       return false;
     }
 
-    const handleKeyDown = async (e) => {
-      if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA" || e.target.isContentEditable) return;
-      secretBufferRef.current += e.key.toLowerCase();
-      if (secretBufferRef.current.length > 20) {
-        secretBufferRef.current = secretBufferRef.current.slice(-20);
-      }
-      const match = await checkBuffer(secretBufferRef.current);
-      if (match) {
+    const handleKeyDown = async (event) => {
+      if (event.target.tagName === "INPUT" || event.target.tagName === "TEXTAREA" || event.target.isContentEditable) return;
+      secretBufferRef.current = (secretBufferRef.current + event.key.toLowerCase()).slice(-20);
+      if (await matchesSecret(secretBufferRef.current)) {
         setAdminGearVisible(true);
         secretBufferRef.current = "";
       }
     };
+
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [SECRET_HASH]);
@@ -132,10 +165,15 @@ function App() {
     localStorage.setItem("va_theme", theme);
   }, [theme]);
 
+  const playbackLanguage = translatedText && audioMode === "original"
+    ? sourceLanguage || language
+    : language;
+  const activeAudioText = audioMode === "translation" && translatedText ? translatedText : text;
+
   const availableVoices = useMemo(() => {
-    const langVoices = voicesByLanguage[language] || { male: [], female: [] };
+    const langVoices = voicesByLanguage[playbackLanguage] || { male: [], female: [] };
     return voiceType === VOICE_TYPES.MALE ? langVoices.male : langVoices.female;
-  }, [voicesByLanguage, language, voiceType]);
+  }, [voicesByLanguage, playbackLanguage, voiceType]);
 
   useEffect(() => {
     const still = availableVoices.find((v) => v.voiceURI === selectedVoiceURI);
@@ -155,15 +193,48 @@ function App() {
     setTimeout(() => setToast(null), 5000);
   }, []);
 
+  const handleTranslate = useCallback(async (targetLanguage, selectedSourceLanguage = "auto") => {
+    if (!text.trim() || isTranslating) return;
+    const originalText = text;
+    const targetLabel = SUPPORTED_LANGUAGES.find((item) => item.code === targetLanguage)?.label || targetLanguage;
+    const detectedSourceLanguage = getAppLanguageForOcr(
+      detectOcrLanguage(originalText),
+      originalText
+    );
+    const sourceLanguageForTranslation = selectedSourceLanguage === "auto"
+      ? detectedSourceLanguage
+      : selectedSourceLanguage;
+    setIsTranslating(true);
+    try {
+      const translated = await translateText(
+        originalText,
+        targetLanguage,
+        sourceLanguageForTranslation
+      );
+      if (textRef.current !== originalText || languageRef.current !== targetLanguage) {
+        showToast("Your text or target language changed while translation was in progress. Please try again.", "info");
+        return;
+      }
+      setTranslatedText(translated);
+      setSourceLanguage(getAppLanguageForOcr(detectOcrLanguage(originalText), originalText));
+      setAudioMode("original");
+      showToast(`Translation ready in ${targetLabel}.`, "success");
+    } catch (error) {
+      showToast(error.message || "Translation failed. Please try again.", "error");
+    } finally {
+      setIsTranslating(false);
+    }
+  }, [text, isTranslating, showToast]);
+
   const checkModeration = useCallback(
-    (actionName) => {
-      const result = moderateContent(text);
+    (actionName, textToCheck = text) => {
+      const result = moderateContent(textToCheck);
       if (!result.safe) {
         showToast(getViolationMessage(result.violations), "error");
         logUsage(user, "CONTENT_VIOLATION", {
           action: actionName,
           categories: result.violations.map((v) => v.label).join(", "),
-          textLength: text.length,
+          textLength: textToCheck.length,
         });
         return false;
       }
@@ -172,26 +243,44 @@ function App() {
     [text, user, showToast]
   );
 
-  const langHasPiper = hasPiperVoice(language);
+  const langHasPiper = hasPiperVoice(playbackLanguage);
   const [modelLoading, setModelLoading] = useState(false);
 
   useEffect(() => {
     if (langHasPiper) {
-      const currentVoiceId = getPiperVoiceId(language, voiceType);
+      const currentVoiceId = getPiperVoiceId(playbackLanguage, voiceType);
       if (currentVoiceId && !isVoiceReady(currentVoiceId)) {
         setModelLoading(true);
       }
-      preloadLanguageVoices(language);
-      const check = setInterval(() => {
-        const vid = getPiperVoiceId(language, voiceType);
-        if (!vid || isVoiceReady(vid)) {
-          setModelLoading(false);
-          clearInterval(check);
-        }
-      }, 500);
-      return () => clearInterval(check);
+      if (playbackLanguage === "hi-IN") {
+        setModelLoading(false);
+        return undefined;
+      }
+      if ((navigator.hardwareConcurrency || 1) <= 4) {
+        setModelLoading(false);
+        return undefined;
+      }
+
+      let active = true;
+      const preload = () => {
+        preloadLanguageVoices(playbackLanguage, voiceType)
+          .then(() => {
+            if (active) setModelLoading(false);
+          })
+          .catch((error) => {
+            console.warn("Background Piper voice preload failed:", error);
+            if (active) setModelLoading(false);
+          });
+      };
+      const timer = window.setTimeout(preload, 2000);
+      return () => {
+        active = false;
+        window.clearTimeout(timer);
+      };
     }
-  }, [language, langHasPiper, voiceType]);
+    setModelLoading(false);
+    return undefined;
+  }, [playbackLanguage, langHasPiper, voiceType]);
 
   const stopAll = useCallback(() => {
     stop();
@@ -203,12 +292,14 @@ function App() {
     setPiperPlaying(false);
   }, [stop]);
 
-  const fallbackVoiceURI = selectedVoiceURI || (availableVoices.length > 0 ? availableVoices[0].voiceURI : null);
+  const fallbackVoiceURI = availableVoices.find((voice) => voice.voiceURI === selectedVoiceURI)?.voiceURI
+    || availableVoices[0]?.voiceURI
+    || null;
 
   const playWithPiper = useCallback(async (textToSpeak) => {
     stopAll();
     setIsGenerating(true);
-    const vid = getPiperVoiceId(language, voiceType);
+    const vid = getPiperVoiceId(playbackLanguage, voiceType);
     showToast(
       vid && isVoiceReady(vid)
         ? "Generating audio..."
@@ -216,7 +307,7 @@ function App() {
       "info"
     );
     try {
-      const audio = await speakWithPiper(textToSpeak, language, voiceType);
+      const audio = await speakWithPiper(textToSpeak, playbackLanguage, voiceType, { rate, pitch, volume, clarity });
       if (audio) {
         piperAudioRef.current = audio;
         setPiperPlaying(true);
@@ -224,62 +315,71 @@ function App() {
         audio.onpause = () => { setPiperPlaying(false); };
       } else {
         showToast("AI voice unavailable, using browser voice", "info");
-        if (fallbackVoiceURI) speak(textToSpeak, fallbackVoiceURI, { rate, pitch, volume });
+        if (fallbackVoiceURI) speak(textToSpeak, fallbackVoiceURI, { rate, pitch, volume, lang: playbackLanguage });
       }
     } catch (err) {
       console.warn("Piper speak failed:", err);
       showToast("AI voice failed, using browser voice", "info");
-      if (fallbackVoiceURI) speak(textToSpeak, fallbackVoiceURI, { rate, pitch, volume });
+      if (fallbackVoiceURI) speak(textToSpeak, fallbackVoiceURI, { rate, pitch, volume, lang: playbackLanguage });
     } finally {
       setIsGenerating(false);
     }
-  }, [stopAll, language, voiceType, showToast, fallbackVoiceURI, speak, rate, pitch, volume]);
+  }, [stopAll, playbackLanguage, voiceType, showToast, fallbackVoiceURI, speak, rate, pitch, volume, clarity]);
 
   const handleSpeak = useCallback(() => {
-    if (!text.trim() || !captchaVerified) return;
-    if (!checkModeration("speak")) return;
+    if (!activeAudioText.trim() || !captchaVerified) return;
+    if (!checkModeration("speak", activeAudioText)) return;
     const rl = checkRateLimit("speak");
     if (!rl.allowed) { showToast(`Too many requests. Wait ${rl.waitSec}s.`, "error"); return; }
-    logUsage(user, "SPEAK", { language, voiceType, textLength: text.length });
+    logUsage(user, "SPEAK", { language: playbackLanguage, voiceType, textLength: activeAudioText.length });
 
     if (langHasPiper) {
-      playWithPiper(text);
+      playWithPiper(activeAudioText);
     } else if (fallbackVoiceURI) {
-      speak(text, fallbackVoiceURI, { rate, pitch, volume });
+      showToast("No Piper AI voice for this language; using your browser voice.", "info");
+      speak(activeAudioText, fallbackVoiceURI, { rate, pitch, volume, lang: playbackLanguage });
+    } else {
+      showToast("No browser voice is available for this language on your device.", "info");
     }
-  }, [text, captchaVerified, checkModeration, showToast, user, language, voiceType, langHasPiper, playWithPiper, speak, fallbackVoiceURI, rate, pitch, volume]);
+  }, [activeAudioText, captchaVerified, checkModeration, showToast, user, playbackLanguage, voiceType, langHasPiper, playWithPiper, speak, fallbackVoiceURI, rate, pitch, volume]);
 
   const handleSampleToggle = useCallback(() => {
     if (isSpeaking || piperPlaying) {
       stopAll();
     } else if (langHasPiper) {
-      playWithPiper(getSampleText(language));
+      playWithPiper(getSampleText(playbackLanguage));
     } else if (fallbackVoiceURI) {
-      speak(getSampleText(language), fallbackVoiceURI, { rate, pitch, volume });
+      speak(getSampleText(playbackLanguage), fallbackVoiceURI, { rate, pitch, volume, lang: playbackLanguage });
+    } else {
+      showToast("No browser voice is available for this language on your device.", "info");
     }
-  }, [isSpeaking, piperPlaying, stopAll, langHasPiper, playWithPiper, language, fallbackVoiceURI, speak, rate, pitch, volume]);
+  }, [isSpeaking, piperPlaying, stopAll, langHasPiper, playWithPiper, playbackLanguage, fallbackVoiceURI, speak, rate, pitch, volume, showToast]);
 
   const handlePreviewVoice = useCallback(
-    (voiceURI) => speak(getSampleText(language), voiceURI, { rate, pitch, volume }),
-    [language, speak, rate, pitch, volume]
+    (voiceURI) => speak(getSampleText(playbackLanguage), voiceURI, { rate, pitch, volume, lang: playbackLanguage }),
+    [playbackLanguage, speak, rate, pitch, volume]
   );
 
   const resetForm = useCallback(() => {
+    textRef.current = "";
     setText("");
+    setTranslatedText("");
+    setSourceLanguage(null);
+    setAudioMode("original");
     setContentWarning(null);
     setCaptchaVerified(false);
     setCaptchaKey((prev) => prev + 1);
   }, []);
 
   const handleDownloadAudio = useCallback(async () => {
-    if (!text.trim() || !captchaVerified) return;
-    if (!checkModeration("download_audio")) return;
+    if (!activeAudioText.trim() || !captchaVerified) return;
+    if (!checkModeration("download_audio", activeAudioText)) return;
     const rl = checkRateLimit("download");
     if (!rl.allowed) { showToast(`Too many requests. Wait ${rl.waitSec}s.`, "error"); return; }
-    logUsage(user, "DOWNLOAD_AUDIO", { language, voiceType, textLength: text.length });
+    logUsage(user, "DOWNLOAD_AUDIO", { language: playbackLanguage, voiceType, textLength: activeAudioText.length });
     setIsDownloading(true);
     try {
-      await downloadSpeechAudio(text, language, selectedVoiceURI, { rate, pitch, volume, voiceType }, (status) => {
+      await downloadSpeechAudio(activeAudioText, playbackLanguage, selectedVoiceURI, { rate, pitch, volume, clarity, voiceType }, (status) => {
         const msgs = {
           "piper-generating": "Generating audio with AI voice...",
           "google-generating": "Generating MP3 via Google...",
@@ -287,6 +387,7 @@ function App() {
         };
         if (msgs[status]) showToast(msgs[status], status === "done" ? "success" : "info");
         else if (status.startsWith("downloading")) showToast(status.charAt(0).toUpperCase() + status.slice(1), "info");
+        else if (status.startsWith("generating")) showToast(status.charAt(0).toUpperCase() + status.slice(1), "info");
       });
       resetForm();
     } catch (err) {
@@ -294,7 +395,7 @@ function App() {
     } finally {
       setIsDownloading(false);
     }
-  }, [text, captchaVerified, checkModeration, user, language, voiceType, selectedVoiceURI, rate, pitch, volume, showToast, resetForm]);
+  }, [activeAudioText, captchaVerified, checkModeration, user, playbackLanguage, voiceType, selectedVoiceURI, rate, pitch, volume, showToast, resetForm]);
 
   const handleClear = useCallback(() => {
     stopAll();
@@ -302,6 +403,7 @@ function App() {
     setRate(VOICE_EFFECTS_DEFAULTS.rate);
     setPitch(VOICE_EFFECTS_DEFAULTS.pitch);
     setVolume(VOICE_EFFECTS_DEFAULTS.volume);
+    setClarity(VOICE_EFFECTS_DEFAULTS.clarity);
     showToast("Cleared!", "info");
   }, [stopAll, resetForm, showToast]);
 
@@ -309,10 +411,23 @@ function App() {
     setRate(VOICE_EFFECTS_DEFAULTS.rate);
     setPitch(VOICE_EFFECTS_DEFAULTS.pitch);
     setVolume(VOICE_EFFECTS_DEFAULTS.volume);
+    setClarity(VOICE_EFFECTS_DEFAULTS.clarity);
   }, []);
 
   const anySpeaking = isSpeaking || piperPlaying;
-  const isActionDisabled = !text.trim() || !captchaVerified || !!contentWarning;
+  const speakingLabel = useMemo(() => {
+    if (piperPlaying) {
+      const info = getPiperVoiceInfo(playbackLanguage);
+      const name = info?.single
+        || (voiceType === VOICE_TYPES.MALE ? info?.male : info?.female)
+        || info?.male
+        || info?.female;
+      return name ? `${name} speaking…` : "Speaking…";
+    }
+    const voice = availableVoices.find((item) => item.voiceURI === selectedVoiceURI);
+    return voice?.name ? `${voice.name.split(" — ")[0]} speaking…` : "Speaking…";
+  }, [availableVoices, playbackLanguage, piperPlaying, selectedVoiceURI, voiceType]);
+  const isActionDisabled = !activeAudioText.trim() || !captchaVerified || !!contentWarning;
 
   return (
     <div className="app">
@@ -329,12 +444,11 @@ function App() {
         </PolicyModal>
       )}
 
-      {/* ── Original Sun‑Ray Header (as requested) ── */}
       <header className="app-header">
         <div className="header-row">
           <div className="header-left">
-            <svg className="app-logo" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <circle cx="32" cy="32" r="8" stroke="currentColor" strokeWidth="2.5" fill="none" />
+            <svg className="app-logo" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+              <circle cx="32" cy="32" r="8" stroke="currentColor" strokeWidth="2.5" />
               <circle cx="32" cy="32" r="3" fill="currentColor" />
               {[0, 22.5, 45, 67.5, 90, 112.5, 135, 157.5, 180, 202.5, 225, 247.5, 270, 292.5, 315, 337.5].map((angle, i) => {
                 const rad = (angle * Math.PI) / 180;
@@ -354,22 +468,75 @@ function App() {
             </svg>
             <h1 className="app-title">SunAI</h1>
           </div>
-          <button
-            className="theme-toggle"
-            onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
-            type="button"
-            title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
-          >
-            {theme === "dark" ? "☀️" : "🌙"}
-          </button>
+          <div className="header-right">
+            {visitCount !== null && (
+              <div className="visit-count" title="Total visits">
+                <span className="visit-count-label">Visits</span>
+                <span className="visit-count-value">{visitCount.toLocaleString()}</span>
+              </div>
+            )}
+            <button
+              className="theme-toggle"
+              onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+              type="button"
+              title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+            >
+              {theme === "dark" ? "☀️" : "🌙"}
+            </button>
+          </div>
         </div>
         <p className="app-subtitle">100% Free AI Text to Speech</p>
       </header>
 
+      <section className="hero-panel" aria-labelledby="hero-title">
+        <div className="hero-copy">
+          <span className="hero-eyebrow"><span className="hero-eyebrow-dot" /> YOUR WORDS, WITH A VOICE</span>
+          <h2 id="hero-title">Give every word <span>a voice worth hearing.</span></h2>
+          <p>Turn text into natural-sounding speech, scan images and PDFs, or translate your words — all in one place.</p>
+          <div className="hero-features" aria-label="SunAI features">
+            <span>Text to speech</span>
+            <span>Image &amp; PDF to voice</span>
+            <span>Translate</span>
+          </div>
+        </div>
+        <div className="hero-orbit" aria-hidden="true">
+          <span className="hero-orbit-ring hero-orbit-ring-outer" />
+          <span className="hero-orbit-ring hero-orbit-ring-inner" />
+          <span className="hero-orbit-core">S</span>
+        </div>
+      </section>
+
       <main className="app-main">
         <div className="row-2col">
           <section className="card compact">
-            <TextInput value={text} onChange={(v) => setText(sanitizeText(v))} />
+            <ImageScanner
+              onNotify={showToast}
+              onLanguageDetected={(detectedLanguage) => {
+                languageRef.current = detectedLanguage;
+                setLanguage(detectedLanguage);
+                setTranslatedText("");
+                setSourceLanguage(detectedLanguage);
+                setAudioMode("original");
+              }}
+              onTextCleared={() => {
+                textRef.current = "";
+                setText("");
+                setTranslatedText("");
+                setSourceLanguage(null);
+                setAudioMode("original");
+              }}
+              onTextExtracted={(extractedText) => {
+                setTranslatedText("");
+                setSourceLanguage(null);
+                setAudioMode("original");
+                setText((current) => {
+                  const addition = sanitizeText(extractedText);
+                  const updatedText = sanitizeText(`${current.trim()}${current.trim() ? "\n\n" : ""}${addition}`);
+                  textRef.current = updatedText;
+                  return updatedText;
+              });
+            }}
+            />
             {contentWarning && (
               <div className="content-warning">
                 <span className="warning-icon">{"\u26D4"}</span>
@@ -381,7 +548,13 @@ function App() {
           <section className="card compact">
             <LanguageSelector
               value={language}
-              onChange={setLanguage}
+              onChange={(nextLanguage) => {
+                languageRef.current = nextLanguage;
+                setLanguage(nextLanguage);
+                setTranslatedText("");
+                setSourceLanguage(null);
+                setAudioMode("original");
+              }}
               availableLanguageCodes={availableLanguageCodes}
             />
             <VoiceSelector
@@ -392,7 +565,7 @@ function App() {
               onVoiceSelect={setSelectedVoiceURI}
               onPreview={handlePreviewVoice}
               langHasPiper={langHasPiper}
-              language={language}
+              language={playbackLanguage}
             />
             <div className="sample-row">
               <button
@@ -407,15 +580,49 @@ function App() {
           </section>
         </div>
 
+        <section className="card compact text-workspace-card" aria-label="Text and translation">
+          <TextInput
+            value={text}
+            translatedText={translatedText}
+            onChange={(value) => {
+              const sanitized = sanitizeText(value);
+              textRef.current = sanitized;
+              setText(sanitized);
+              setTranslatedText("");
+              setSourceLanguage(null);
+              setAudioMode("original");
+            }}
+            targetLanguage={language}
+            targetLanguageLabel={SUPPORTED_LANGUAGES.find((item) => item.code === language)?.label || language}
+            sourceLanguage={translationSourceLanguage}
+            onSourceLanguageChange={(nextLanguage) => {
+              setTranslationSourceLanguage(nextLanguage);
+              setTranslatedText("");
+              setSourceLanguage(null);
+              setAudioMode("original");
+            }}
+            onTranslate={handleTranslate}
+            isTranslating={isTranslating}
+            audioMode={audioMode}
+            onAudioModeChange={setAudioMode}
+            originalLanguageLabel={
+              SUPPORTED_LANGUAGES.find((item) => item.code === sourceLanguage)?.label || "Original"
+            }
+          />
+        </section>
+
         <div className="row-2col">
           <section className="card compact">
             <VoiceEffects
               rate={rate}
               pitch={pitch}
               volume={volume}
+              clarity={clarity}
+              claritySupported={langHasPiper}
               onRateChange={setRate}
               onPitchChange={setPitch}
               onVolumeChange={setVolume}
+              onClarityChange={setClarity}
               onReset={handleResetEffects}
             />
           </section>
@@ -434,6 +641,7 @@ function App() {
           isSpeaking={anySpeaking}
           isRecording={isDownloading}
           isGenerating={isGenerating}
+          speakingLabel={speakingLabel}
         />
         {modelLoading && langHasPiper && (
           <div className="model-loading-bar">
@@ -441,8 +649,53 @@ function App() {
             <span>Loading voice model in background...</span>
           </div>
         )}
+        <p className="download-note">
+          {langHasPiper
+            ? "Speak & Download use the same AI voice (Piper TTS) — free."
+            : "Speak uses your browser voice for this language. No Piper AI voice is available."}
+        </p>
 
       </main>
+
+      <section className="experience-section" aria-labelledby="experience-title">
+        <div className="experience-heading">
+          <span className="section-eyebrow">THE SUNAI EXPERIENCE</span>
+          <h2 id="experience-title">A little more human. A lot more you.</h2>
+          <p>Thoughtful tools to help your words sound the way you imagined.</p>
+        </div>
+        <div className="experience-grid">
+          <article className="experience-card">
+            <span className="experience-stars" aria-hidden="true">{"\u2605 \u2605 \u2605 \u2605 \u2605"}</span>
+            <h3>Easy from the first click</h3>
+            <p>Bring a script, a school project, or a fresh idea. Choose a voice and get going.</p>
+          </article>
+          <article className="experience-card">
+            <span className="experience-stars" aria-hidden="true">{"\u2605 \u2605 \u2605 \u2605 \u2605"}</span>
+            <h3>More natural, less robotic</h3>
+            <p>Find a voice that feels right, then fine-tune the pace, pitch, and volume.</p>
+          </article>
+          <article className="experience-card">
+            <span className="experience-stars" aria-hidden="true">{"\u2605 \u2605 \u2605 \u2605 \u2605"}</span>
+            <h3>Your creative flow, uninterrupted</h3>
+            <p>Preview, adjust, and create audio without making the process complicated.</p>
+          </article>
+          <article className="experience-card">
+            <span className="experience-stars" aria-hidden="true">{"\u2605 \u2605 \u2605 \u2605 \u2605"}</span>
+            <h3>From page to speech</h3>
+            <p>Scan an image or PDF and bring printed words straight into your voiceover.</p>
+          </article>
+          <article className="experience-card">
+            <span className="experience-stars" aria-hidden="true">{"\u2605 \u2605 \u2605 \u2605 \u2605"}</span>
+            <h3>Find the voice that fits</h3>
+            <p>Explore available languages and voice styles to match the moment.</p>
+          </article>
+          <article className="experience-card">
+            <span className="experience-stars" aria-hidden="true">{"\u2605 \u2605 \u2605 \u2605 \u2605"}</span>
+            <h3>Free to explore</h3>
+            <p>Try ideas, shape the sound, and make something yours — all for free.</p>
+          </article>
+        </div>
+      </section>
 
       {showFAQ && <FAQ />}
 
@@ -456,7 +709,7 @@ function App() {
           <span className="footer-sep">{"\u00B7"}</span>
           <button className="footer-link" onClick={() => setShowTerms(true)} type="button">Terms</button>
           <span className="footer-sep">{"\u00B7"}</span>
-          {adminGearVisible && (
+          {adminGearVisible && !showAdmin && (
             <>
               <span className="footer-sep">{"\u00B7"}</span>
               <button

@@ -1317,3 +1317,14 @@ html { -webkit-overflow-scrolling: touch; }
   .hero-copy p, .experience-heading p, .experience-card p { font-size: 14px; }
   .footer-link { min-height: 44px; padding: 8px; font-size: 13px; }
 }
+
+@media (max-width: 700px) {
+  .app-logo { width: 46px; height: 46px; flex-basis: 46px; }
+  .header-left { gap: 10px; }
+  .app-title { font-size: clamp(1.4rem, 6vw, 1.6rem); letter-spacing: 3px; }
+}
+
+@media (max-width: 380px) {
+  .app-logo { width: 42px; height: 42px; flex-basis: 42px; }
+  .app-title { font-size: 1.25rem; letter-spacing: 2px; }
+}

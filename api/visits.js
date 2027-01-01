@@ -1,7 +1,5 @@
 const COUNT_KEY = "sunai:central-visits";
 const START_COUNT = 911;
-const COUNT_API_NAMESPACE = "sunai-live-2027";
-const COUNT_API_KEY = "visits";
 
 function getRedisConfig() {
   return {
@@ -45,18 +43,6 @@ async function incrementRedisCount(config) {
   return count;
 }
 
-async function countApiRequest(operation) {
-  const endpoint = operation === "POST"
-    ? `https://api.countapi.xyz/hit/${COUNT_API_NAMESPACE}/${COUNT_API_KEY}`
-    : `https://api.countapi.xyz/get/${COUNT_API_NAMESPACE}/${COUNT_API_KEY}`;
-  const response = await fetch(endpoint, { headers: { Accept: "application/json" }, cache: "no-store" });
-  if (!response.ok) throw new Error(`Count API returned ${response.status}`);
-  const data = await response.json();
-  const count = Number(data?.value);
-  if (!Number.isFinite(count)) throw new Error("Count API returned an invalid count");
-  return count + START_COUNT - 1;
-}
-
 module.exports = async function handler(request, response) {
   response.setHeader("Cache-Control", "no-store, max-age=0");
   response.setHeader("Content-Type", "application/json");
@@ -77,8 +63,9 @@ module.exports = async function handler(request, response) {
       return response.status(200).json({ count });
     }
 
-    const count = await countApiRequest(method);
-    return response.status(200).json({ count });
+    return response.status(503).json({
+      error: "Central counter storage is not configured",
+    });
   } catch (error) {
     console.error("Central visit count failed:", error);
     return response.status(503).json({ error: "Central visit counter unavailable" });

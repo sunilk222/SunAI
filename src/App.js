@@ -132,7 +132,35 @@ function App() {
     };
 
     loadVisitCount();
-    return () => { active = false; };
+
+    const pollCount = async () => {
+      try {
+        const response = await fetch(VISIT_COUNT_API, {
+          headers: { "Accept": "application/json" },
+          cache: "no-store",
+        });
+        if (!response.ok) return;
+        const data = await response.json();
+        if (active && Number.isFinite(data.count)) {
+          setVisitCount(data.count);
+          localStorage.setItem(VISIT_COUNT_KEY, String(data.count));
+        }
+      } catch {
+        // Keep the current count when the central API is temporarily unavailable.
+      }
+    };
+
+    const timer = window.setInterval(pollCount, 15000);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") pollCount();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
   }, []);
 
   const { voicesByLanguage, availableLanguageCodes } = useVoices();

@@ -71,10 +71,31 @@ async function getModelFile(voiceId, url, fileName, onProgress) {
 
   const response = await fetch(url);
   if (!response.ok) throw new Error(`Piper voice download failed (${response.status}).`);
-  const blob = await response.blob();
+
+  const total = Number(response.headers.get("Content-Length")) || 0;
+  if (!response.body) {
+    const blob = await response.blob();
+    if (blob.size < 1000) throw new Error("Piper voice download was incomplete.");
+    await cacheModel(voiceId, fileName, blob);
+    onProgress?.({ loaded: blob.size, total: total || blob.size });
+    return blob;
+  }
+
+  const reader = response.body.getReader();
+  const chunks = [];
+  let loaded = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    loaded += value.byteLength;
+    onProgress?.({ loaded, total: total || loaded });
+  }
+
+  const blob = new Blob(chunks);
   if (blob.size < 1000) throw new Error("Piper voice download was incomplete.");
   await cacheModel(voiceId, fileName, blob);
-  onProgress?.({ loaded: blob.size, total: Number(response.headers.get("Content-Length")) || blob.size });
+  onProgress?.({ loaded: blob.size, total: total || blob.size });
   return blob;
 }
 

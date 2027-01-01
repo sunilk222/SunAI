@@ -97,7 +97,12 @@ async function generatePiperWav(text, language, voiceType, onStatus) {
     if (progress?.type === "piper-chunk") {
       onStatus?.(`generating Piper audio chunk ${progress.chunk} of ${progress.total}`);
     } else if (progress?.stage === "model-download") {
-      onStatus?.("downloading Piper voice model");
+      if (progress.loaded && progress.total) {
+        const percent = Math.min(100, Math.round((progress.loaded / progress.total) * 100));
+        onStatus?.(`Downloading Piper voice model: ${percent}%`);
+      } else {
+        onStatus?.("Downloading Piper voice model...");
+      }
     }
   });
   if (!wav || wav.size < 100) return null;
@@ -106,9 +111,9 @@ async function generatePiperWav(text, language, voiceType, onStatus) {
 
 // ─── Speak with Piper (returns Audio element for control) ────────
 
-export async function speakWithPiper(text, language, voiceType, effects) {
+export async function speakWithPiper(text, language, voiceType, effects, onStatus) {
   console.log("[VoiceApp] speakWithPiper called:", { language, voiceType });
-  const wav = await generatePiperWav(text, language, voiceType);
+  const wav = await generatePiperWav(text, language, voiceType, onStatus);
   if (!wav) return null;
   const effectedWav = await renderBlobWithEffects(wav, effects);
   const audio = playBlob(effectedWav);

@@ -42,6 +42,7 @@ import {
 
 const VISIT_COUNT_KEY = "va_visit_count";
 const VISIT_COUNT_START = 911;
+const VISIT_COUNT_API = "/api/visits";
 let visitIncrementedThisLoad = false;
 
 function App() {
@@ -92,24 +93,46 @@ function App() {
   const [visitCount, setVisitCount] = useState(null);
 
   useEffect(() => {
-    try {
-      if (visitIncrementedThisLoad) {
-        const stored = parseInt(localStorage.getItem(VISIT_COUNT_KEY), 10);
-        setVisitCount(Number.isFinite(stored) ? stored : VISIT_COUNT_START);
-        return;
-      }
-      visitIncrementedThisLoad = true;
+    let active = true;
+
+    const readLocalFallback = () => {
       const raw = localStorage.getItem(VISIT_COUNT_KEY);
       const parsed = Number.parseInt(raw, 10);
-      const next = raw == null || raw === ""
-        ? VISIT_COUNT_START
-        : (Number.isFinite(parsed) ? Math.max(parsed, VISIT_COUNT_START) + 1 : VISIT_COUNT_START);
-      localStorage.setItem(VISIT_COUNT_KEY, String(next));
-      setVisitCount(next);
-    } catch (error) {
-      console.warn("Visit count could not be saved:", error);
-      setVisitCount(VISIT_COUNT_START);
-    }
+      return Number.isFinite(parsed) ? Math.max(parsed, VISIT_COUNT_START) : VISIT_COUNT_START;
+    };
+
+    const loadVisitCount = async () => {
+      try {
+        if (!visitIncrementedThisLoad) {
+          visitIncrementedThisLoad = true;
+          const response = await fetch(VISIT_COUNT_API, {
+            method: "POST",
+            headers: { "Accept": "application/json" },
+            cache: "no-store",
+          });
+          if (!response.ok) throw new Error(`Visit API returned ${response.status}`);
+          const data = await response.json();
+          if (active && Number.isFinite(data.count)) {
+            setVisitCount(data.count);
+            localStorage.setItem(VISIT_COUNT_KEY, String(data.count));
+          }
+        } else {
+          const response = await fetch(VISIT_COUNT_API, {
+            headers: { "Accept": "application/json" },
+            cache: "no-store",
+          });
+          if (!response.ok) throw new Error(`Visit API returned ${response.status}`);
+          const data = await response.json();
+          if (active && Number.isFinite(data.count)) setVisitCount(data.count);
+        }
+      } catch (error) {
+        console.warn("Central visit count could not be loaded:", error);
+        if (active) setVisitCount(readLocalFallback());
+      }
+    };
+
+    loadVisitCount();
+    return () => { active = false; };
   }, []);
 
   const { voicesByLanguage, availableLanguageCodes } = useVoices();
@@ -252,15 +275,6 @@ function App() {
       if (currentVoiceId && !isVoiceReady(currentVoiceId)) {
         setModelLoading(true);
       }
-      if (playbackLanguage === "hi-IN") {
-        setModelLoading(false);
-        return undefined;
-      }
-      if ((navigator.hardwareConcurrency || 1) <= 4) {
-        setModelLoading(false);
-        return undefined;
-      }
-
       let active = true;
       const preload = () => {
         preloadLanguageVoices(playbackLanguage, voiceType)
@@ -307,7 +321,9 @@ function App() {
       "info"
     );
     try {
-      const audio = await speakWithPiper(textToSpeak, playbackLanguage, voiceType, { rate, pitch, volume, clarity });
+      const audio = await speakWithPiper(textToSpeak, playbackLanguage, voiceType, { rate, pitch, volume, clarity }, (progress) => {
+        showToast(progress, "info");
+      });
       if (audio) {
         piperAudioRef.current = audio;
         setPiperPlaying(true);

@@ -41,7 +41,6 @@ import {
 } from "./components/LoginGate";
 
 const VISIT_COUNT_KEY = "va_visit_count";
-const VISIT_COUNT_START = 911;
 const VISIT_COUNT_API = "/api/visits";
 let visitIncrementedThisLoad = false;
 
@@ -95,12 +94,6 @@ function App() {
   useEffect(() => {
     let active = true;
 
-    const readLocalFallback = () => {
-      const raw = localStorage.getItem(VISIT_COUNT_KEY);
-      const parsed = Number.parseInt(raw, 10);
-      return Number.isFinite(parsed) ? Math.max(parsed, VISIT_COUNT_START) : VISIT_COUNT_START;
-    };
-
     const loadVisitCount = async () => {
       try {
         if (!visitIncrementedThisLoad) {
@@ -127,7 +120,7 @@ function App() {
         }
       } catch (error) {
         console.warn("Central visit count could not be loaded:", error);
-        if (active) setVisitCount(readLocalFallback());
+        if (active) setVisitCount(null);
       }
     };
 

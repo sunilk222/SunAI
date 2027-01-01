@@ -1,5 +1,8 @@
+const Redis = require("ioredis");
+
 const COUNT_KEY = "sunai:central-visits";
 const START_COUNT = 911;
+let redisClient;
 
 function getRedisConfig() {
   return {
@@ -9,7 +12,36 @@ function getRedisConfig() {
     token:
       process.env.KV_REST_API_TOKEN
       || process.env.UPSTASH_REDIS_REST_TOKEN,
+    redisUrl:
+      process.env.REDIS_TLS_URL
+      || process.env.REDIS_URL
+      || process.env.REDISCLOUD_URL,
   };
+}
+
+async function getTcpRedisCount(config, increment) {
+  if (!redisClient) {
+    redisClient = new Redis(config.redisUrl, {
+      maxRetriesPerRequest: 1,
+      lazyConnect: true,
+      tls: config.redisUrl.startsWith("rediss://") ? {} : undefined,
+    });
+  }
+
+  const current = await redisClient.get(COUNT_KEY);
+  const parsed = Number.parseInt(current, 10);
+
+  if (!Number.isFinite(parsed)) {
+    await redisClient.set(COUNT_KEY, START_COUNT);
+    return START_COUNT;
+  }
+
+  if (increment) {
+    const next = await redisClient.incr(COUNT_KEY);
+    return Number.parseInt(next, 10);
+  }
+
+  return parsed;
 }
 
 async function redisRequest(config, commands) {
@@ -56,6 +88,11 @@ module.exports = async function handler(request, response) {
   }
 
   try {
+    if (redis.redisUrl) {
+      const count = await getTcpRedisCount(redis, method === "POST");
+      return response.status(200).json({ count });
+    }
+
     if (redis.url && redis.token) {
       const count = method === "POST"
         ? await incrementRedisCount(redis)
